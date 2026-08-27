@@ -98,13 +98,23 @@ def zoom_ocr(img, box, psm=6, up=2, data=False):
 
 
 def value_beside(words, lbl, right):
-    """The value printed to the right of a label, taken from the words on its line."""
+    """The value printed to the right of a label, taken from the words on its line.
+
+    The band that counts as "the same line" is scaled by the label's height, which OCR
+    sometimes reports far too tall - a colon fused with ink from the row above turned a
+    22px `PIN:` into a 49px box, and the band then reached a whole line up and swallowed
+    the Acreage value. So the label's height is capped against what a line on this page
+    actually measures. A label boxed sensibly is unaffected.
+    """
     if not lbl:
         return ""
+    heights = sorted(w["h"] for w in words)
+    line_h = heights[len(heights) // 2] if heights else lbl["h"]
+    height = min(lbl["h"], line_h * 1.4)
     cy = lbl["top"] + lbl["h"] / 2
     band = [w for w in words
             if lbl["l"] + lbl["w"] - 5 < w["l"] < right
-            and abs(w["top"] + w["h"] / 2 - cy) < lbl["h"] * 0.8]
+            and abs(w["top"] + w["h"] / 2 - cy) < height * 0.8]
     v = " ".join(w["t"] for w in sorted(band, key=lambda x: x["l"]))
     return re.sub(r"\s{2,}", " ", v).strip(" -:|")
 

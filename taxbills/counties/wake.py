@@ -9,9 +9,9 @@ it, and a fresh crop turned the PIN's leading 1 into a 4.
 
 import re
 
-from ..ocr import find, money, ocr_box, page_words, value_beside
+from ..ocr import band_lines, find, money, ocr_box, page_words, value_beside
 from ..spec import CountySpec
-from ..text import best_name, strip_lead_junk, text_flags
+from ..text import best_name, plausible_name, strip_lead_junk, text_flags
 
 TEXT_FIELDS = ["Description", "Location", "Billed To"]
 
@@ -126,18 +126,34 @@ def extract(img, pin_format=None):
         flags.append("Total Value not found")
 
     # ---- billed to: the mailing block near the top; no printed label to anchor on ----
+    def name_candidate(line):
+        cand = strip_lead_junk(re.sub(r"^[^A-Za-z]+", "", line).strip())
+        if len(cand) < 4 or cand[0].isdigit():
+            return None
+        if re.search(r"^(PO BOX|BOX)\b|TAX ADMIN|COUNTY|TOWN OF|RALEIGH NC|"
+                     r"CHARLOTTE NC|MAKE CHECK|CITY/STATE|^ADDRESS\b|RETURN THIS|"
+                     r"AMOUNT PAID", cand, re.I):
+            return None
+        return cand
+
     cands = []
     if desc_lbl:
         blocks = [(W * 0.11, H * 0.17, W * 0.52, desc_lbl["top"] - 300),   # top block
                   (W * 0.05, H * 0.80, W * 0.50, H * 0.92)]                # remittance block
         for box in blocks:
             for ln in ocr_box(img, box):
-                cand = strip_lead_junk(re.sub(r"^[^A-Za-z]+", "", ln).strip())
-                if len(cand) < 4 or cand[0].isdigit():
-                    continue
-                if re.search(r"^(PO BOX|BOX)\b|TAX ADMIN|COUNTY|TOWN OF|RALEIGH NC|"
-                             r"CHARLOTTE NC|MAKE CHECK", cand, re.I):
-                    continue
+                cand = name_candidate(ln)
+                if cand:
+                    cands.append(cand)
+                    break
+        # A third reading, from the page-level word boxes rather than a fresh crop. Pages
+        # are not all registered identically: on a page shifted right, the postal
+        # datamatrix drifts into the mailing-block crop and psm 6 returns debris for the
+        # whole region. The word boxes are unaffected there, and best_name settles which
+        # reading to trust.
+        for ln in band_lines(words, H * 0.80, H * 0.93, xmin=W * 0.05, xmax=W * 0.50):
+            cand = name_candidate(ln)
+            if cand:
                 cands.append(cand)
                 break
     rec["Billed To"], alt = best_name(cands)
@@ -147,6 +163,10 @@ def extract(img, pin_format=None):
         flags.append(f"Billed To also read as '{alt}' elsewhere on the page - verify")
     if not rec["Billed To"]:
         flags.append("Billed To not found")
+    elif not plausible_name(rec["Billed To"]):
+        # Every reading was debris. Better to say so than to put it in the sheet quietly.
+        flags.append(f"Billed To read as '{rec['Billed To']}', which does not look like a "
+                     f"name - verify")
 
     # ---- total due: the coupon reads cleanest; the TOTAL DUE box cross-checks it ----
     SEP = r"[\s|:]+"

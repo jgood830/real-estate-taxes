@@ -17,7 +17,7 @@ def _font(size, bold=False):
         return ImageFont.load_default()
 
 
-def _wake_page(acct, pin, desc, loc, name, value, due):
+def _wake_page(acct, pin, desc, loc, name, value, due, noisy_top=False):
     """A stand-in for a Wake County notice: the same labels in the same places, which is
     what the parser anchors on."""
     img = Image.new("L", (W, H), 255)
@@ -30,6 +30,14 @@ def _wake_page(acct, pin, desc, loc, name, value, due):
     d.text((330, 620), name, font=f, fill=0)
     d.text((330, 670), "1200 MAIN STREET SUITE 400", font=f, fill=0)
     d.text((330, 720), "RALEIGH NC 27601-1234", font=f, fill=0)
+    if noisy_top:
+        # Pages are not all registered identically. On one shifted right, the postal
+        # datamatrix drifts into the mailing-block crop and that whole region reads as
+        # debris - the remittance block at the bottom is then the only clean copy.
+        for gx in range(300, 640, 12):
+            for gy in range(600, 745, 12):
+                if (gx // 12 + gy // 12) % 3:
+                    d.rectangle((gx, gy, gx + 9, gy + 9), fill=0)
     y = 1180
     for lbl, val in (("Description:", desc), ("Location:", loc),
                      ("Acreage:", "0.4500"), ("PIN:", pin)):
@@ -76,6 +84,12 @@ def _write(pages, path):
 def wake_pdf(tmp_path_factory):
     pages = [_wake_page(*b) for b in WAKE_BILLS]
     return _write(pages, tmp_path_factory.mktemp("pdf") / "wake.pdf")
+
+
+@pytest.fixture(scope="session")
+def wake_pdf_obscured_mailing_block(tmp_path_factory):
+    pages = [_wake_page(*WAKE_BILLS[0], noisy_top=True)]
+    return _write(pages, tmp_path_factory.mktemp("pdf") / "wake_obscured.pdf")
 
 
 @pytest.fixture(scope="session")

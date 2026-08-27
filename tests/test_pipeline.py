@@ -51,6 +51,23 @@ def test_repeated_pages_collapse_to_one_row(wake_pdf_with_blank):
     assert len(kept.df) == 3
 
 
+def test_the_payee_survives_an_unreadable_mailing_block(wake_pdf_obscured_mailing_block):
+    # The name is printed more than once; a block that reads as debris should not decide
+    # the answer when a clean copy exists elsewhere on the page.
+    res = run(wake_pdf_obscured_mailing_block, get("wake-nc"), Settings(rescan_dpi=None))
+    assert res.df.iloc[0]["Billed To"] == "HARBOR POINT HOLDINGS LLC"
+
+
+def test_a_payee_that_reads_as_debris_everywhere_is_flagged(monkeypatch):
+    # Nothing can be recovered here, so the row must say so rather than carry the debris
+    # into the sheet quietly.
+    import taxbills.counties.wake as wk
+    monkeypatch.setattr(wk, "best_name", lambda cands: ("SEAT IIILO OF LUDO YL L 190", None))
+    from PIL import Image
+    rec, flags, _, _ = wk.extract(Image.new("L", (2550, 3300), 255))
+    assert any("does not look like a name" in f for f in flags)
+
+
 def test_page_limit_stops_early(wake_pdf):
     res = run(wake_pdf, get("wake-nc"), Settings(rescan_dpi=None, page_limit=1))
     assert res.pages_read == 1 and res.page_count == 2
