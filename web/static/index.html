@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tax Bill Processor</title>
+<link rel="stylesheet" href="/static/styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#127974;</text></svg>">
+</head>
+<body>
+<header class="masthead">
+  <div class="wrap">
+    <h1>Tax Bill Processor</h1>
+    <p>Read a batch of scanned county real estate tax bills and get back a formatted
+       workbook - one row per bill, ready for tracking and reporting.</p>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- ---------------------------------------------------------- set up --- -->
+  <section id="setup" class="card">
+    <ol class="steps">
+
+      <li class="step">
+        <div class="step-head"><span class="step-num">1</span><h2>Choose the county</h2></div>
+        <select id="county" aria-label="County">
+          <option value="">Select a county…</option>
+        </select>
+        <p id="county-blurb" class="hint"></p>
+        <details id="county-detail" hidden>
+          <summary>What this produces</summary>
+          <div class="detail-body">
+            <p class="detail-label">Columns in the workbook</p>
+            <p id="county-cols" class="cols"></p>
+            <p class="detail-label">How each field is found</p>
+            <ul id="county-notes"></ul>
+          </div>
+        </details>
+      </li>
+
+      <li class="step">
+        <div class="step-head"><span class="step-num">2</span><h2>Upload the PDF</h2></div>
+        <div id="drop" class="drop" tabindex="0" role="button"
+             aria-label="Choose a PDF of scanned tax bills">
+          <input type="file" id="file" accept="application/pdf,.pdf" hidden>
+          <svg viewBox="0 0 24 24" class="drop-icon" aria-hidden="true">
+            <path d="M12 16V4m0 0L8 8m4-4 4 4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"
+                  fill="none" stroke="currentColor" stroke-width="1.6"
+                  stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <p class="drop-main">Drop a PDF here, or <span class="link">browse</span></p>
+          <p class="drop-sub">One file holding all the scanned bills for this county</p>
+        </div>
+        <p id="file-chosen" class="chosen" hidden></p>
+      </li>
+
+      <li class="step">
+        <div class="step-head"><span class="step-num">3</span><h2>Run it</h2></div>
+        <details class="options">
+          <summary>Options</summary>
+          <div class="options-grid">
+            <label>Resolution
+              <select id="dpi">
+                <option value="300" selected>300 dpi - standard</option>
+                <option value="400">400 dpi - poor scans, slower</option>
+                <option value="200">200 dpi - fastest, less accurate</option>
+              </select>
+              <span class="hint">What the pages are rendered at before reading.</span>
+            </label>
+            <label>Test on first N pages
+              <input type="number" id="page-limit" min="0" step="1" placeholder="all"
+                     value="">
+              <span class="hint">Leave blank to read the whole file.</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="rescan" checked>
+              <span>Re-read damaged pages at higher resolution
+                <span class="hint">Only pages that flag OCR damage pay the extra
+                  time.</span></span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="dedupe" checked>
+              <span>Collapse duplicate pages
+                <span class="hint">Double-sided scans repeat a bill.</span></span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="extra-cols">
+              <span>Include extra columns
+                <span class="hint">Billed To, year, source page and review
+                  notes.</span></span>
+            </label>
+            <label>Report title
+              <input type="text" id="title" placeholder="named after the uploaded file">
+            </label>
+          </div>
+        </details>
+        <button id="run" class="primary" disabled>Extract bills</button>
+        <p id="setup-error" class="error" hidden></p>
+      </li>
+    </ol>
+  </section>
+
+  <!-- --------------------------------------------------------- running --- -->
+  <section id="progress" class="card" hidden>
+    <h2 class="running-title">Reading <span id="prog-file"></span></h2>
+    <div class="bar"><div id="bar-fill" class="bar-fill"></div></div>
+    <p id="prog-msg" class="prog-msg">Starting…</p>
+    <p class="hint">Roughly 3-6 seconds per page. You can leave this tab open and come
+       back.</p>
+    <button id="cancel" class="ghost">Cancel</button>
+  </section>
+
+  <!-- --------------------------------------------------------- results --- -->
+  <section id="results" hidden>
+    <div class="card">
+      <div class="results-head">
+        <div>
+          <h2>Extraction complete</h2>
+          <p id="res-sub" class="hint"></p>
+        </div>
+        <div class="actions">
+          <a id="dl-xlsx" class="primary" href="#">Download Excel</a>
+          <a id="dl-csv" class="ghost" href="#">CSV</a>
+        </div>
+      </div>
+
+      <div id="stats" class="stats"></div>
+      <div id="scan-notes"></div>
+
+      <div id="review-intro" class="review-intro" hidden>
+        <p><strong id="flag-count"></strong> Rows the parser was not confident about are
+           listed first and shaded. Edit any cell below and save before downloading -
+           corrections carry into the workbook.</p>
+      </div>
+
+      <div class="table-scroll">
+        <table id="rows-table"><thead></thead><tbody></tbody></table>
+      </div>
+
+      <div class="table-foot">
+        <button id="save-edits" class="primary" disabled>Save corrections</button>
+        <span id="edit-state" class="hint"></span>
+        <label class="check inline">
+          <input type="checkbox" id="only-flagged">
+          <span>Show only rows needing review</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="card">
+      <details>
+        <summary><h2 class="inline-h2">Extraction log</h2></summary>
+        <div class="table-scroll log">
+          <table id="log-table"><thead></thead><tbody></tbody></table>
+        </div>
+      </details>
+    </div>
+
+    <button id="again" class="ghost">Process another batch</button>
+  </section>
+
+  <!-- ----------------------------------------------------------- error --- -->
+  <section id="failed" class="card" hidden>
+    <h2>That run did not finish</h2>
+    <p id="fail-msg" class="error"></p>
+    <button id="retry" class="ghost">Start over</button>
+  </section>
+
+</main>
+
+<footer class="wrap foot">
+  <p>Uploads are held for one hour and then deleted, along with everything read from
+     them.</p>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
