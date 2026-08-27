@@ -26,7 +26,7 @@ docker run -p 8000:8000 tax-bill-processor
 ```
 
 ```bash
-python3 -m pytest tests -q     # 53 tests; the pipeline ones render PDFs and run real OCR
+python3 -m pytest tests -q     # 79 tests; the pipeline ones render PDFs and run real OCR
 ```
 
 ## Counties
@@ -101,6 +101,19 @@ web/                 FastAPI app, background jobs, and the page
   main.py  jobs.py  static/
 tests/               unit tests plus end-to-end runs over rendered PDFs
 ```
+
+## What has been checked against real scans
+
+| County | Batch | Result |
+|---|---|---|
+| Wake, NC | 26 pages | 26/26 bills, no rows flagged. Every Total Due matches value x combined rate; all PINs 13 digits; 181 of 182 fields identical when re-read at 400 dpi. |
+| Frederick, MD | 14 pages | 14/14 bills. Every Total Due matches assessment x combined rate. One payee misread corrected against the batch. |
+| Montgomery, MD | 16 pages | 16/16 bills, every Lot and amount matching the bill. Block is unreadable on this form (see below) and every row is flagged for it. |
+
+**Montgomery's Block column.** On the sample batch the value is a single narrow vertical
+stroke, which OCR will not resolve at any resolution or segmentation mode tried. The rows
+are flagged and the column left blank rather than guessed at, so it needs filling in by
+hand in the review step. Everything else on that form reads.
 
 ## Notes on accuracy
 

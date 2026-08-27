@@ -182,3 +182,55 @@ def text_flags(rec, fields):
         if msg:
             out.append(msg)
     return out
+
+
+def edit_distance(a, b):
+    """Levenshtein distance. Small inputs only - these are payee names."""
+    if a == b:
+        return 0
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+# How much of a batch must agree before the majority reading is treated as the truth.
+BATCH_MAJORITY = 0.8
+
+
+def reconcile_batch(names):
+    """Reconcile a payee name read once per bill against the rest of the batch.
+
+    A character OCR gets wrong on one page is usually right on the others, but nothing on
+    a single page reveals that: BLOOMFTELDS LLC is a clean-looking read and passes every
+    per-page check. Across a batch it is obviously the odd one out.
+
+    Only applied where one reading already dominates, which is what a single owner's
+    portfolio looks like; a batch spanning several owners is left alone. A near-miss of
+    the dominant reading is corrected, and anything further off is reported rather than
+    rewritten - it may well be a different owner.
+
+    Returns one (value, note) pair per input name, both unchanged where nothing applies.
+    """
+    out = [(n, None) for n in names]
+    filled = [n for n in names if n]
+    if len(filled) < 3:
+        return out
+    dominant = max(set(filled), key=filled.count)
+    if filled.count(dominant) / len(filled) < BATCH_MAJORITY:
+        return out
+    for i, name in enumerate(names):
+        if not name or name == dominant:
+            continue
+        # A near-miss scales with the name's length: one bad character in a short name is
+        # proportionally a bigger difference than one in a long name.
+        if edit_distance(name, dominant) <= max(2, len(dominant) // 8):
+            out[i] = (dominant, f"read as '{name}' but the rest of the batch reads "
+                                f"'{dominant}' - batch value used")
+        else:
+            out[i] = (name, f"read as '{name}' where the rest of the batch reads "
+                            f"'{dominant}' - verify")
+    return out

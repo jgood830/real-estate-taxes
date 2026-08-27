@@ -25,8 +25,9 @@ HIGHLIGHT = "FFF04A"   # manual-entry field
 BENIGN_NOTES = ("", "verified", "manually corrected")
 # Notes that record a repair which succeeded rather than a problem left open.
 REPAIR_PREFIXES = ("re-read at", "derived value used", "stub value used",
-                   "table value used")
-REPAIR_SUFFIXES = ("- derived value used", "- stub value used", "- table value used")
+                   "table value used", "cell value used")
+REPAIR_SUFFIXES = ("- derived value used", "- stub value used", "- table value used",
+                   "- cell value used", "- batch value used")
 
 
 def needs_review(note):

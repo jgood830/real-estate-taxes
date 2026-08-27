@@ -23,6 +23,23 @@ TEXT_FIELDS = ["Property Address", "Property Description", "Billed To"]
 
 CELL_WL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
+# Share of a grid cell's width treated as border rather than character.
+CELL_MARGIN = 0.16
+
+# Below this much ink a cell is empty, not unreadable.
+CELL_MIN_INK = 10
+
+
+def cell_margin(width, floor):
+    """How much of a cell's width to trim before reading it.
+
+    A pad tuned on one form leaves the neighbouring rule inside the crop on a form whose
+    cells are wider, and tesseract reads that stroke as a character - Lot 11 came back as
+    14, and as 44. How much of a cell is border rather than character scales with the
+    cell, so the trim is taken as a share of its width, with the tuned value as a floor.
+    """
+    return max(floor, int(width * CELL_MARGIN))
+
 
 def locate_grid(img, arr):
     """Find the Lot/Block grid by looking for the pair of rules whose band actually
@@ -57,6 +74,14 @@ def cell_read(img, arr, cols, xs, x0, x1, name, y0, y1, psm, pad):
     headings and restricting the character set fixes that. Also reports whether the cell
     holds ink, so a mark that cannot be resolved is distinguishable from an empty cell -
     a blank Lot is a real value on common-area bills, not a failure.
+
+    `pad` is a floor, not the margin itself. How much of a cell is border rather than
+    character scales with the cell, and a pad tuned on one form leaves the rules inside
+    the crop on a wider one - a Lot of 11 read as 14 or 44 because the cell border fused
+    with the first digit. The margin is taken as a share of the cell width instead.
+
+    Several page segmentation modes are tried: a cell holding a single character is one
+    tesseract often declines at psm 6 but reads at 7, 10 or 13.
     """
     if name not in cols:
         return "", 0
@@ -64,15 +89,25 @@ def cell_read(img, arr, cols, xs, x0, x1, name, y0, y1, psm, pad):
     i = xs.index(cx)
     lo = (xs[i - 1] + cx) / 2 if i > 0 else x0
     hi = (cx + xs[i + 1]) / 2 if i < len(xs) - 1 else x1
-    left, right = int(lo) + pad, int(hi) - pad
+    margin = cell_margin(hi - lo, pad)
+    left, right = int(lo) + margin, int(hi) - margin
     if right - left < 15 or y1 - y0 < 10:
         return "", 0
     ink = int((arr[y0:y1, left:right] < 128).sum())
+    # A cell with no ink has nothing to read, and tesseract asked to read one anyway
+    # answers with debris (BS, 7S, OO) rather than nothing. An empty Lot is a real value
+    # on the common-area parcels, so that debris would become a wrong value.
+    if ink < CELL_MIN_INK:
+        return "", ink
     c = img.crop((left, y0, right, y1))
     c = ImageOps.autocontrast(c.resize((c.width * 4, c.height * 4), Image.LANCZOS))
-    txt = pytesseract.image_to_string(
-        c, config=f"--psm {psm} -c tessedit_char_whitelist={CELL_WL}").strip()
-    return re.sub(r"\s+", "", txt), ink
+    for mode in (psm, 7, 10, 13):
+        txt = pytesseract.image_to_string(
+            c, config=f"--psm {mode} -c tessedit_char_whitelist={CELL_WL}").strip()
+        txt = re.sub(r"\s+", "", txt)
+        if txt:
+            return txt, ink
+    return "", ink
 
 
 def extract(img):
@@ -132,10 +167,18 @@ def extract(img):
         else:
             rec["Block"] = ""      # genuinely blank on the bill, which is a real value
 
+        # The isolated read wins for Lot too, on the same reasoning as Block: the row read
+        # is what a cell border corrupts, turning 11 into 44. It is only trusted when it
+        # comes out Lot-shaped, because a genuinely empty cell has nothing to read and
+        # tesseract answers with debris (BS, THSZ) rather than nothing - and an empty Lot
+        # is a real value on the common-area parcels.
         lot_cell, _ = cell_read(img, arr, cols, xs, x0, x1, "LOT", vy0, vy1, 7, 18)
+        if not re.fullmatch(r"\d{1,5}[A-Z]?", lot_cell or ""):
+            lot_cell = ""
         if lot_cell and rec["Lot"] and lot_cell != rec["Lot"]:
             flags.append(f"Lot read as {rec['Lot']} from the row but {lot_cell} from the "
-                         f"cell - verify")
+                         f"cell - cell value used")
+            rec["Lot"] = lot_cell
         elif lot_cell and not rec["Lot"]:
             rec["Lot"] = lot_cell
         rec["Bill #"] = re.sub(r"\D", "", " ".join(assigned.get("BILL", [])))
@@ -265,7 +308,11 @@ def extract(img):
         for ln in zoom_ocr(img, (due_lbl["l"] + due_lbl["w"], due_lbl["top"] - 12,
                                  due_lbl["l"] + due_lbl["w"] + 500,
                                  due_lbl["top"] + due_lbl["h"] + 12)):
-            v = money(re.sub(r"[^0-9,.]", "", ln))
+            # A printed amount has exactly two decimals. Taking every digit in the line
+            # instead lets a speck past the cents become a third one, and 1,382.52 is
+            # then read as 1,382.521 - close enough to survive the cross-check below.
+            m = re.search(r"[\d,]+\.\d{2}", ln)
+            v = money(m.group(0)) if m else None
             if v:
                 rec["Total Annual Amount Due"] = v
                 break
@@ -338,14 +385,17 @@ SPEC = CountySpec(
             "Bill #": 13, "Account #": 13, "Taxable Assessment": 16,
             "Total Annual Amount Due": 20, "Billed To": 30, "Levy Year": 10,
             "Source Page": 8, "Review Notes": 38},
+    payee_col="Billed To",
     output_name="Montgomery_Tax_Bill_Summary",
     summary_col="Total Annual Amount Due",
     center_cols=["Lot", "Block", "Bill #", "Account #", "Levy Year", "Source Page"],
     right_cols=["Taxable Assessment", "Total Annual Amount Due"],
     notes=[
-        "Lot, Block - the ruled grid below the property description; values matched to "
-        "columns by horizontal position, so a blank cell does not shift the rest. A blank "
+        "Lot - the ruled grid below the property description, read cell by cell; a blank "
         "Lot is a real value on common-area bills, not a failure.",
+        "Block - the same grid. Where the value is a single narrow stroke (a letter I, "
+        "say) OCR cannot resolve it and the row is flagged for you to read off the bill; "
+        "the column is left blank rather than guessed at.",
         "Bill #, Account # - the same grid, cross-checked against the two payment stubs.",
         "Property Address - the band two rules below the grid.",
         "Property Description - the value under the PROPERTY DESCRIPTION heading.",

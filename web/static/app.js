@@ -190,8 +190,8 @@ function isFlagged(r) {
   if (!n || n === 'verified' || n === 'manually corrected') return false;
   // Some notes record a repair that succeeded rather than a problem left open.
   return !n.split(';').map((p) => p.trim()).filter(Boolean).every((p) =>
-    /^(re-read at|derived value used|stub value used|table value used)/.test(p) ||
-    /(- derived value used|- stub value used|- table value used)$/.test(p));
+    /^(re-read at|derived value used|stub value used|table value used|cell value used)/.test(p) ||
+    /(- derived value used|- stub value used|- table value used|- cell value used|- batch value used)$/.test(p));
 }
 
 function drawTable() {

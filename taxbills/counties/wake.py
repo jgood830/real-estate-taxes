@@ -214,6 +214,7 @@ SPEC = CountySpec(
     widths={"PIN": 20, "Description": 38, "Location": 40, "Billed To": 30,
             "Total Value": 14, "Account Number": 16, "Total Due": 14, "Tax Year": 12,
             "Source Page": 8, "Review Notes": 38},
+    payee_col="Billed To",
     output_name="Wake_Tax_Bill_Summary",
     summary_col="Total Due",
     center_cols=["Account Number", "Tax Year", "Source Page"],

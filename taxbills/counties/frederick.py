@@ -208,6 +208,7 @@ SPEC = CountySpec(
             "Property Description 3": 26, "Property Location": 26, "Billed To": 30,
             "Assessment": 14, "Bill No.": 12, "Total Due": 14, "Bill Year": 10,
             "Source Page": 8, "Review Notes": 38},
+    payee_col="Billed To",
     output_name="Frederick_Tax_Bill_Summary",
     summary_col="Total Due",
     headers={"Property Description 2": "Description 2",

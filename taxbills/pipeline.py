@@ -7,7 +7,7 @@ import pandas as pd
 from pdf2image import convert_from_path, pdfinfo_from_path
 
 from .ocr import preprocess, scan_warnings
-from .text import merge_cleaner, text_flags
+from .text import merge_cleaner, reconcile_batch, text_flags
 
 
 @dataclass
@@ -88,6 +88,18 @@ def run(pdf_path, spec, settings=None, progress: Callable = None):
             progress(p, last, rec, flags)
 
     df = pd.DataFrame(records, columns=spec.columns)
+
+    # Some readings can only be judged against the rest of the batch, not the page they
+    # came from. Done here rather than per page because it needs every page first.
+    if spec.payee_col and not df.empty:
+        for i, (value, note) in enumerate(reconcile_batch(list(df[spec.payee_col]))):
+            if note is None:
+                continue
+            df.at[df.index[i], spec.payee_col] = value
+            existing = df.at[df.index[i], "Review Notes"]
+            note = f"{spec.payee_col} {note}"
+            df.at[df.index[i], "Review Notes"] = f"{existing}; {note}" if existing else note
+
     dropped = 0
     if settings.drop_duplicates and not df.empty:
         before = len(df)

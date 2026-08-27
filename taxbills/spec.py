@@ -37,6 +37,7 @@ class CountySpec:
     output_name: str               # download filename stem
     summary_col: str               # the money column quoted in the run summary
 
+    payee_col: Optional[str] = None    # reconciled across the batch after every page
     headers: Dict[str, str] = field(default_factory=dict)   # column -> sheet heading
     center_cols: List[str] = field(default_factory=list)
     right_cols: List[str] = field(default_factory=list)
